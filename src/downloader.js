@@ -18,9 +18,9 @@ async function getGot() {
  * 下载单个包的 .tgz 文件。
  * @param {Object} pkg - 包信息对象，包含 name, version, tarball URL。
  * @param {string} downloadDir - 本地下载目录。
- * @param {Object} bar - cli-progress 的 SingleBar 实例。
+ * @param {number} index - 包的索引，用于标识下载任务。
  */
-async function downloadPackage(pkg, downloadDir, bar) {
+async function downloadPackage(pkg, downloadDir, index) {
   const { name, version, tarball } = pkg;
   const fileName = `${name}-${version}.tgz`;
   // 构造本地文件路径，遵循 npm 包存储的常见结构
@@ -36,45 +36,41 @@ async function downloadPackage(pkg, downloadDir, bar) {
     // 动态获取 got 实例
     const got = await getGot();
 
-    // 使用 got.stream 获取 Node.js Readable 流
-    const gotInstance = await getGot(); // 动态获取 got 实例
-    const downloadStream = gotInstance.stream(tarball);
+    // 使用 got.stream 获取 Node.js Readable 流，配置请求选项以处理网络连接问题
+    const downloadStream = got.stream(tarball, {
+      // 设置超时和重试选项来处理网络连接问题
+      timeout: {
+        request: 60000, // 60秒请求超时
+        socket: 15000,  // 15秒socket超时
+      },
+      retry: {
+        limit: 3,       // 最多重试3次
+      },
+      // 配置连接池来处理并发连接
+      http2: false,     // 禁用HTTP/2可能有助于稳定连接
+      headers: {
+        'User-Agent': 'npm-downloader/1.0.0', // 设置用户代理
+      },
+    });
 
     // 从响应流对象获取总大小
-    // 对于 stream，可能需要在 'response' 事件中获取 headers
     downloadStream.on('response', (response) => {
         totalBytes = parseInt(response.headers['content-length'], 10) || 0;
     });
 
     const writeStream = fs.createWriteStream(filePath);
 
-    // 监听数据传输，更新进度
+    // 监听数据传输
     downloadStream.on('data', (chunk) => {
       downloadedBytes += chunk.length;
-      if (totalBytes > 0) {
-        const percentage = Math.min(100, (downloadedBytes / totalBytes) * 100); // 防止超过100%
-        bar.update(percentage, { package: `${name}@${version}`, transferred: `${(downloadedBytes / 1024 / 1024).toFixed(2)} MB / ${(totalBytes / 1024 / 1024).toFixed(2)} MB` });
-      } else {
-          bar.update(0, { package: `${name}@${version}`, transferred: `${(downloadedBytes / 1024 / 1024).toFixed(2)} MB / ? MB` });
-      }
     });
 
     // 使用 pipeline 将响应流写入文件
     await pipeline(downloadStream, writeStream);
 
-    // 下载完成后更新进度条
-    if (totalBytes > 0) {
-        bar.update(100, { package: `${name}@${version}`, transferred: `${(downloadedBytes / 1024 / 1024).toFixed(2)} MB / ${(totalBytes / 1024 / 1024).toFixed(2)} MB` });
-    } else {
-        bar.update(100, { package: `${name}@${version}`, transferred: `${(downloadedBytes / 1024 / 1024).toFixed(2)} MB / (Unknown Total) - Complete` });
-    }
-
   } catch (error) {
     console.error(`
-Failed to download ${name}@${version}: ${error.message}`); // 此处的换行在模板字符串中是安全的
-    if (bar) {
-        bar.update(0, { package: `${name}@${version}`, transferred: `Error: ${error.message}` });
-    }
+Failed to download ${name}@${version}: ${error.message}, tarball URL: ${tarball}`); // 此处的换行在模板字符串中是安全的
     throw error;
   }
 }

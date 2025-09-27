@@ -1,9 +1,7 @@
 // src/main.js
 const { resolveDependencies } = require('./dependencyResolver');
-// 移除了 metadataFetcher 的引用，直接使用 resolved 字段
-const { manageDownloads } = require('./downloadManager');
-// const { createProgressBar } = require('./consoleOutput'); // 暂时不用多栏，用单栏
-const cliProgress = require('cli-progress');
+const { default: ora } = require('ora');
+const pLimit = require('p-limit').default;
 
 /**
  * 执行下载流程的主函数。
@@ -14,66 +12,74 @@ const cliProgress = require('cli-progress');
  * @param {string} downloadDir - 本地下载目录。
  */
 async function downloadPackages({ packageSpec, filePath, registryUrl, downloadDir }) {
-  console.log(`Resolving dependencies for ${packageSpec || filePath}...`);
-  const dependencies = await resolveDependencies({ packageSpec, filePath, registryUrl });
-  console.log(`Found ${dependencies.length} dependencies.`);
-
-  // 直接使用 resolved 字段构建下载包列表，跳过 fetchMetadata 步骤
-  const packagesToDownload = dependencies
-    .filter(dep => dep.resolved) // 只处理有 resolved URL 的依赖
-    .map(dep => ({
-      name: dep.name,
-      version: dep.version,
-      tarball: dep.resolved // 直接使用 resolved 字段作为下载链接
-    }));
-
-  console.log(`Found ${packagesToDownload.length} packages to download.`);
-
-  if (packagesToDownload.length === 0) {
-      console.log('No packages to download. Exiting.');
-      return;
-  }
-
-  // 创建一个多栏进度条
-  const multibar = new cliProgress.MultiBar({
-    format: ' {bar} | {package} | {percentage}% | {value}/{total} MB | {transferred}',
-    barCompleteChar: '\u25A0',
-    barIncompleteChar: '\u25A1',
-    hideCursor: true,
-  }, cliProgress.Presets.shades_grey);
-
-  const totalPackages = packagesToDownload.length;
-  let completedPackages = 0;
-
-  const downloadPromises = packagesToDownload.map(pkg => {
-     return new Promise((resolve, reject) => {
-         // 为每个包创建一个独立的单栏
-         const bar = multibar.create(100, 0, { package: `${pkg.name}@${pkg.version}`, transferred: '0.00 MB' });
-
-         // 下载逻辑
-         (async () => {
-             try {
-                 const { downloadPackage } = require('./downloader'); // 动态导入，避免循环依赖
-                 await downloadPackage(pkg, downloadDir, bar); // 将单个 bar 传给 downloader
-                 completedPackages++;
-                 console.log(`Progress: ${completedPackages}/${totalPackages}`); // 简单打印完成计数
-                 resolve();
-             } catch (error) {
-                 console.error(`Failed to download ${pkg.name}@${pkg.version}: ${error.message}`);
-                 reject(error);
-             } finally {
-                 // 下载完成后停止此栏
-                 // bar.stop(); // cli-progress 不推荐在内部调用 stop，由 multibar 管理
-                 bar.update(100, { package: `${pkg.name}@${pkg.version}`, transferred: '100%' }); // 确保显示完成
-             }
-         })();
-     });
+  // 添加加载指示器
+  const spinner = ora({
+    text: `Resolving dependencies for ${packageSpec || filePath}...`,
+    spinner: 'clock'
   });
+  spinner.start();
 
   try {
+    const dependencies = await resolveDependencies({ packageSpec, filePath, registryUrl });
+    spinner.succeed(`Found ${dependencies.length} dependencies.`);
+    
+    // 直接使用 resolved 字段构建下载包列表，跳过 fetchMetadata 步骤
+    const packagesToDownload = dependencies
+      .filter(dep => dep.resolved) // 只處理有 resolved URL 的依賴
+      .map(dep => ({
+        name: dep.name,
+        version: dep.version,
+        tarball: dep.resolved // 直接使用 resolved 字段作為下載鏈接
+      }));
+
+    console.log(`Found ${packagesToDownload.length} packages to download.`);
+
+    if (packagesToDownload.length === 0) {
+        console.log('No packages to download. Exiting.');
+        return;
+    }
+
+    // 使用 p-limit 控制并发数量，避免网络错误
+    const limit = pLimit(8); // 限制同时下载 8 个包
+    const downloadPromises = packagesToDownload.map((pkg, index) => {
+      return limit(async () => {
+        const startTime = Date.now();
+        
+        try {
+          const { downloadPackage } = require('./downloader'); // 动态导入，避免循环依赖
+          await downloadPackage(pkg, downloadDir, index); // 传递索引用于进度显示
+          console.log(`Downloaded ${pkg.name}@${pkg.version} successfully in ${((Date.now() - startTime) / 1000).toFixed(2)}s`);
+        } catch (error) {
+          console.error(`Failed to download ${pkg.name}@${pkg.version}: ${error.message}`);
+          throw error;
+        }
+      });
+    });
+
+    // 显示进度指示器
+    const progressSpinner = ora({
+      text: `Downloading packages... (0/${packagesToDownload.length})`,
+      spinner: 'clock'
+    });
+    progressSpinner.start();
+
+    let completedCount = 0;
+    const updateProgress = () => {
+      completedCount++;
+      progressSpinner.text = `Downloading packages... (${completedCount}/${packagesToDownload.length})`;
+    };
+
+    // 随时更新进度
+    downloadPromises.forEach(promise => {
+      promise.then(updateProgress).catch(updateProgress);
+    });
+
+    // 等待所有下载完成
     await Promise.all(downloadPromises);
-  } finally {
-    multibar.stop(); // 所有下载完成后，停止整个多栏
+    progressSpinner.succeed('All packages downloaded successfully!');
+  } catch (error) {
+    spinner.fail(`Error during download process: ${error.message}`);
+    throw error;
   }
 }
 

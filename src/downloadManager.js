@@ -9,7 +9,7 @@ const { downloadPackage } = require('./downloader'); // 引入下载执行模块
  * @param {number} [concurrency=5] - 并发下载数。
  * @param {Object} progressBar - cli-progress 进度条实例。
  */
-async function manageDownloads(packages, downloadDir, concurrency = 1, progressBar) {
+async function manageDownloads(packages, downloadDir, concurrency = 5, progressBar) {
   const limit = pLimit(concurrency); // 创建一个限制并发数的函数
 
   // 为每个下载任务创建一个异步函数
