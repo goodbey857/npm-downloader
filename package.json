@@ -1,0 +1,31 @@
+{
+  "name": "npm-downloader",
+  "version": "1.0.0",
+  "description": "A tool to download npm packages and their dependencies for offline installation or internal registries.",
+  "main": "index.js",
+  "bin": {
+    "npm-downloader": "./bin/npm-downloader.js"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "npm",
+    "download",
+    "offline",
+    "dependencies",
+    "registry"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@npmcli/arborist": "^9.1.5",
+    "cli-progress": "^3.12.0",
+    "fs-extra": "^11.3.2",
+    "got": "^14.4.9",
+    "make-fetch-happen": "^15.0.2",
+    "p-limit": "^7.1.1",
+    "semver": "^7.7.2",
+    "yargs": "^18.0.0"
+  }
+}
