@@ -1,6 +1,6 @@
 // src/main.js
 const { resolveDependencies } = require('./dependencyResolver');
-const { fetchMetadata } = require('./metadataFetcher');
+// 移除了 metadataFetcher 的引用，直接使用 resolved 字段
 const { manageDownloads } = require('./downloadManager');
 // const { createProgressBar } = require('./consoleOutput'); // 暂时不用多栏，用单栏
 const cliProgress = require('cli-progress');
@@ -18,8 +18,15 @@ async function downloadPackages({ packageSpec, filePath, registryUrl, downloadDi
   const dependencies = await resolveDependencies({ packageSpec, filePath, registryUrl });
   console.log(`Found ${dependencies.length} dependencies.`);
 
-  console.log('Fetching metadata...');
-  const packagesToDownload = await fetchMetadata(dependencies, registryUrl);
+  // 直接使用 resolved 字段构建下载包列表，跳过 fetchMetadata 步骤
+  const packagesToDownload = dependencies
+    .filter(dep => dep.resolved) // 只处理有 resolved URL 的依赖
+    .map(dep => ({
+      name: dep.name,
+      version: dep.version,
+      tarball: dep.resolved // 直接使用 resolved 字段作为下载链接
+    }));
+
   console.log(`Found ${packagesToDownload.length} packages to download.`);
 
   if (packagesToDownload.length === 0) {

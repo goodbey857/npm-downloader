@@ -1,0 +1,53 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug npm-downloader download command",
+            "type": "node",
+            "request": "launch",
+            "program": "${workspaceFolder}/bin/npm-downloader.js",
+            "args": ["download", "picgo@latest", "-d", "./test_download"],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "NODE_ENV": "development"
+            }
+        },
+        {
+            "name": "Debug npm-downloader debug command",
+            "type": "node",
+            "request": "launch",
+            "program": "${workspaceFolder}/bin/npm-downloader.js",
+            "args": ["debug", "@npmcli/arborist@^9.1.5"],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "NODE_ENV": "development"
+            }
+        },
+        {
+            "name": "Debug with package.json file",
+            "type": "node",
+            "request": "launch",
+            "program": "${workspaceFolder}/bin/npm-downloader.js",
+            "args": ["debug", "-f", "./test_scoped.json"],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "NODE_ENV": "development"
+            }
+        },
+        {
+            "name": "Debug main.js directly",
+            "type": "node",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/main.js",
+            "args": [],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "NODE_ENV": "development"
+            }
+        }
+    ]
+}
