@@ -68,7 +68,7 @@ async function downloadPackage(pkg, downloadDir, index) {
       // 如果达到最大重试次数，记录失败信息并抛出错误
       if (retries > maxRetries) {
         console.error(`
-Failed to download ${name}@${version} after ${maxRetries} retries. URL: ${tarball}`);
+          Failed to download ${name}@${version} after ${maxRetries} retries. URL: ${tarball}`);
         throw new Error(`Failed to download ${name}@${version}: ${error.message}, URL: ${tarball}`);
       }
       

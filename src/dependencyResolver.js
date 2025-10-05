@@ -23,8 +23,10 @@ async function resolveDependencies({ packageSpec, filePath, registryUrl }) {
     const packageJson = JSON.parse(packageJsonContent);
     const allDeps = [];
 
-    // 遍历 package.json 中的 dependencies
-    const dependencies = packageJson.dependencies || {};
+    // 遍历 package.json 中的 dependencies devDependencies peerDependencies optionalDependencies 并递归解析
+    // const dependencies = packageJson.dependencies || {};
+    const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies, ...packageJson.peerDependencies, ...packageJson.optionalDependencies };
+
     for (const [name, versionRange] of Object.entries(dependencies)) {
         // 构造包规范并递归解析
         const spec = `${name}@${versionRange}`;
@@ -36,6 +38,7 @@ async function resolveDependencies({ packageSpec, filePath, registryUrl }) {
     const uniqueDeps = allDeps.filter((dep, index, self) =>
       index === self.findIndex(d => d.name === dep.name && d.version === dep.version)
     );
+    
     return uniqueDeps;
   }
   // --- end 修改逻辑 ---
@@ -84,6 +87,7 @@ async function resolveDependencies({ packageSpec, filePath, registryUrl }) {
         path: tempDir,
         registry: registryUrl,
         // 根据需要可能配置更多选项，例如是否包含 devDependencies
+        include: ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
       };
 
       const arb = new Arborist(opts);
