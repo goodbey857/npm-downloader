@@ -2,6 +2,8 @@
 
 const yargs = require('yargs/yargs');
 const { hideBin } = require('yargs/helpers');
+const fs = require('fs');
+
 
 const { downloadPackages } = require('../src/main'); // 引入主下载逻辑
 
@@ -77,8 +79,8 @@ const argv = yargs(hideBin(process.argv))
     }
   )
   .command(
-    'debug',
-    'Resolve dependencies and show package-lock.json equivalent without downloading',
+    'info',
+    'Resolve dependencies and show dependencies.json without downloading',
     (yargs) => {
       return yargs
         .option('registry', {
@@ -86,6 +88,12 @@ const argv = yargs(hideBin(process.argv))
           describe: 'The registry URL to download from',
           type: 'string',
           default: 'https://registry.npmjs.org/', // 默认 registry
+        })
+        .option('dir', {
+          alias: 'd',
+          describe: 'The directory to download packages to',
+          type: 'string',
+          default: './npm-packages', // 默认下载目录
         })
         .option('file', {
           alias: 'f',
@@ -108,11 +116,12 @@ const argv = yargs(hideBin(process.argv))
     },
     async (argv) => {
       const registryUrl = argv.registry;
-
+      const downloadDir = argv.dir;
+      var dependencies;
       try {
         if (argv.file) {
           const { resolveDependencies } = require('../src/dependencyResolver');
-          const dependencies = await resolveDependencies({ 
+          dependencies = await resolveDependencies({ 
             filePath: argv.file, 
             registryUrl 
           });
@@ -124,13 +133,16 @@ const argv = yargs(hideBin(process.argv))
           console.log("Debug - specToUse:", specToUse); // 调试信息
           
           const { resolveDependencies } = require('../src/dependencyResolver');
-          const dependencies = await resolveDependencies({ 
+          dependencies = await resolveDependencies({ 
             packageSpec: specToUse, 
             registryUrl 
           });
           console.log('Resolved dependencies:');
           console.log(JSON.stringify(dependencies, null, 2));
         }
+        // 保存 dependencies 为 dependencies.json
+        fs.writeFileSync(`${downloadDir}/dependencies.json`, JSON.stringify(dependencies, null, 2));
+
       } catch (error) {
         console.error('An error occurred during the dependency resolution:', error.message);
         process.exit(1);

@@ -31,7 +31,7 @@ npm-downloader debug <package-name>@<version>
 5. 从package.json解析并生成package-lock.json文件，不下载npm包及其依赖包到本地
 ```bash
 npm install npm-downloader -g
-npm-downloader debug -f <package.json>
+npm-downloader info -f <package.json>
 ```
 
 
