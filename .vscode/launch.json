@@ -2,16 +2,25 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug npm-downloader download command",
-            "type": "node",
-            "request": "launch",
-            "program": "${workspaceFolder}/bin/npm-downloader.js",
-            "args": ["download", "picgo@latest", "-d", "./test_download"],
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "NODE_ENV": "development"
-            }
+          "name": "Debug npm-downloader download command",
+          "type": "node",
+          "request": "launch",
+          "program": "${workspaceFolder}/bin/npm-downloader.js",
+          // "args": ["picgo@latest", "-d", "./test_download","-r", "https://registry.npmmirror.com"],
+          "args": [
+            "picgo",
+            "--peer",
+            "--dev",
+            "-d",
+            "./test",
+            "-r",
+            "https://registry.npmmirror.com"
+          ],
+          "console": "integratedTerminal",
+          "cwd": "${workspaceFolder}",
+          "env": {
+            "NODE_ENV": "development"
+          }
         },
         {
             "name": "Debug npm-downloader debug command",
