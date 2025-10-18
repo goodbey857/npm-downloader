@@ -2,6 +2,7 @@
 const Arborist = require('@npmcli/arborist');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 /**
  * 解析给定包或 package.json 文件的依赖树。
@@ -16,129 +17,133 @@ async function resolveDependencies({ packageSpec, filePath, registryUrl }) {
     throw new Error('Either packageSpec or filePath must be provided.');
   }
 
-  // --- 修改逻辑 ---
-  // 如果是 filePath 模式，先解析 package.json，然后对每个依赖递归调用 resolveDependencies
-  if (filePath && fs.existsSync(filePath)) {
-    const packageJsonContent = fs.readFileSync(filePath, 'utf8');
-    const packageJson = JSON.parse(packageJsonContent);
-    const allDeps = [];
-
-    // 遍历 package.json 中的 dependencies devDependencies peerDependencies optionalDependencies 并递归解析
-    // const dependencies = packageJson.dependencies || {};
-    const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies, ...packageJson.peerDependencies, ...packageJson.optionalDependencies };
-
-    for (const [name, versionRange] of Object.entries(dependencies)) {
-        // 构造包规范并递归解析
-        const spec = `${name}@${versionRange}`;
-        const nestedDeps = await resolveDependencies({ packageSpec: spec, registryUrl });
-        allDeps.push(...nestedDeps);
-    }
-
-    // 过滤重复项（虽然 Arborist 通常能很好处理）
-    const uniqueDeps = allDeps.filter((dep, index, self) =>
-      index === self.findIndex(d => d.name === dep.name && d.version === dep.version)
-    );
-    
-    return uniqueDeps;
-  }
-  // --- end 修改逻辑 ---
-
-  // 原有的 packageSpec 逻辑
+  // 如果是 packageSpec 模式，创建临时 package.json 并转换为 filePath 模式
   if (packageSpec) {
-    const tempDir = path.join(process.cwd(), 'tmp_arborist');
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true });
-    }
+    // 使用系统临时目录
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arborist-'));
 
     try {
       const manifest = { dependencies: {} };
+
       // 解析 packageSpec
-      // 修复：处理 scoped packages (如 @scope/package@version)
-      let packageName, packageVersion;
-      if (packageSpec.startsWith('@')) {
-        // 处理 scoped 包名，格式可能是 @scope/name 或 @scope/name@version
-        const atIndex = packageSpec.lastIndexOf('@');
-        if (atIndex > 1) { // 确保 @ 不在开头位置
-          packageName = packageSpec.substring(0, atIndex);
-          packageVersion = packageSpec.substring(atIndex + 1);
-        } else {
-          // 没有版本号，如 @scope/name
-          packageName = packageSpec;
-          packageVersion = '*'; // 默认获取 latest
-        }
-      } else {
-        // 处理普通包名，格式可能是 name@version 或 name
-        const parts = packageSpec.split('@');
-        if (parts.length > 1) {
-          packageName = parts[0];
-          packageVersion = parts.slice(1).join('@'); // 保留可能包含 @ 的版本号 (e.g., user/pkg@tag)
-        } else {
-          packageName = parts[0];
-          packageVersion = '*'; // 默认获取 latest
-        }
-      }
+      const { name: packageName, version: packageVersion } = parsePackageSpec(packageSpec);
       manifest.dependencies[packageName] = packageVersion;
 
       // 写入临时 package.json
-      fs.writeFileSync(path.join(tempDir, 'package.json'), JSON.stringify(manifest, null, 2));
+      const tempPackageJsonPath = path.join(tempDir, 'package.json');
+      fs.writeFileSync(tempPackageJsonPath, JSON.stringify(manifest, null, 2));
 
-      // 配置 Arborist
-      const opts = {
-        path: tempDir,
-        registry: registryUrl,
-        // 根据需要可能配置更多选项，例如是否包含 devDependencies
-        include: ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
-      };
-
-      const arb = new Arborist(opts);
-      console.log(`Debug: About to build ideal tree for manifest:`, manifest); // 调试信息
-      // 使用 buildIdealTree 来构建理想状态的依赖树，不依赖实际的 node_modules
-      const idealTree = await arb.buildIdealTree();
-      console.log(`Debug: Ideal tree root name: ${idealTree.name}, isProjectRoot: ${idealTree.isProjectRoot}`); // 调试信息
-      console.log(`Debug: Ideal tree children count: ${idealTree.children.size}`); // 调试信息
-      if(idealTree.children.size > 0) {
-          console.log(`Debug: First child name: ${[...idealTree.children.values()][0].name}`); // 调试信息
-      }
-
-      const dependencies = [];
-      // 递归遍历树以收集所有节点
-      const visitNode = (node) => {
-        // 注意：顶级的 idealTree (tmp_arborist) 是 isProjectRoot, 我们要跳过它
-        // 我们的依赖是 idealTree.children, 所以递归访问 children 就好
-        // 如果一个节点不是 isProjectRoot, 那么它就是一个依赖包
-        if (!node.isProjectRoot) {
-            console.log(`Debug: Visiting dependency node: ${node.name}@${node.version}`); // 调试信息
-            dependencies.push({
-              name: node.name,
-              version: node.version,
-              resolved: node.resolved // 包含解析后的具体版本或 URL (对于 git 包等)
-            });
-        }
-
-        // 递归访问当前节点的所有子依赖
-        for (const child of node.children.values()) {
-          visitNode(child);
-        }
-      };
-
-      // 从 idealTree 的 children 开始遍历，即从直接依赖开始
-      for (const child of idealTree.children.values()) {
-        visitNode(child);
-      }
-
-      console.log(`Debug: Final dependencies list:`, dependencies); // 调试信息
-      return dependencies;
+      // 直接调用 filePath 模式的逻辑
+      return await resolveDependenciesFromFile(tempPackageJsonPath, registryUrl);
     } catch (error) {
       throw new Error(`Failed to resolve dependencies for spec '${packageSpec}': ${error.message}`);
     } finally {
-      // 清理临时目录 (注意: 在生产环境中，可能需要更安全的临时目录管理)
+      // 清理临时目录
       if (fs.existsSync(tempDir)) {
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
     }
   }
 
-  throw new Error(`File path ${filePath} does not exist.`);
+  // 如果是 filePath 模式
+  if (filePath) {
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`File path ${filePath} does not exist.`);
+    }
+
+    return await resolveDependenciesFromFile(filePath, registryUrl);
+  }
+
+  throw new Error(`Invalid arguments provided.`);
+}
+
+/**
+ * 从 package.json 文件解析依赖树
+ * @param {string} filePath - package.json 文件路径
+ * @param {string} registryUrl - npm registry URL
+ * @returns {Promise<Array<{name: string, version: string}>>} - 依赖包列表
+ */
+async function resolveDependenciesFromFile(filePath, registryUrl) {
+  try {
+    // 使用文件所在目录作为 Arborist 的路径
+    const dirPath = path.dirname(filePath);
+
+    // 配置 Arborist
+    const opts = {
+      path: dirPath,
+      registry: registryUrl,
+      preferDedupe: true // 尽可能去重依赖
+    };
+
+    const arb = new Arborist(opts);
+
+    // 根据情况选择使用 loadActual 或 buildIdealTree
+    let tree;
+    if (fs.existsSync(path.join(dirPath, 'node_modules'))) {
+      // 如果存在 node_modules，使用 loadActual
+      tree = await arb.loadActual();
+    } else {
+      // 否则使用 buildIdealTree
+      tree = await arb.buildIdealTree();
+    }
+
+    // 收集所有依赖
+    const dependencies = [];
+    const visitNode = (node) => {
+      if (!node.isProjectRoot) {
+        if (node.package?.peerDependencies) {
+          console.log(`Peer Dependencies:`, node.package.peerDependencies);
+        }
+        dependencies.push({
+          name: node.name,
+          version: node.version,
+          resolved: node.resolved
+        });
+      }
+
+      for (const child of node.children.values()) {
+        visitNode(child);
+      }
+    };
+
+    // 从根节点的子节点开始遍历
+    for (const child of tree.children.values()) {
+      visitNode(child);
+    }
+
+    return dependencies;
+  } catch (error) {
+    throw new Error(`Failed to resolve dependencies for file '${filePath}': ${error.message}`);
+  }
+}
+
+// 辅助函数：解析包规范
+function parsePackageSpec(packageSpec) {
+  let packageName, packageVersion;
+
+  if (packageSpec.startsWith('@')) {
+    // 处理 scoped 包名
+    const atIndex = packageSpec.lastIndexOf('@');
+    if (atIndex > 1) {
+      packageName = packageSpec.substring(0, atIndex);
+      packageVersion = packageSpec.substring(atIndex + 1);
+    } else {
+      packageName = packageSpec;
+      packageVersion = '*';
+    }
+  } else {
+    // 处理普通包名
+    const parts = packageSpec.split('@');
+    if (parts.length > 1) {
+      packageName = parts[0];
+      packageVersion = parts.slice(1).join('@');
+    } else {
+      packageName = parts[0];
+      packageVersion = '*';
+    }
+  }
+
+  return { name: packageName, version: packageVersion };
 }
 
 module.exports = { resolveDependencies };
